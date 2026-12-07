@@ -1,6 +1,5 @@
 package io.github.plaza.designsys.component
 
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -17,9 +16,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.plaza.designsys.theme.LocalPlazaLayers
-import io.github.plaza.designsys.theme.PlazaLayers
 import io.github.plaza.designsys.theme.cardBorderStroke
-import io.github.plaza.designsys.theme.cardShadow
 
 /**
  * A content card's corner radius: 16dp, still round enough to read as an object lifted off the page.
@@ -45,9 +42,7 @@ val LayerPageGutter = 8.dp
  * this way.
  *
  * A Material [Card] underneath rather than a `Box` with a background, so the press ripple, the click
- * semantics and the shape clip are Material's. The shadow is drawn beside it rather than through the
- * card's own `elevation`, because Material's elevation shadow is a single hard-edged ambient shadow
- * the platform draws in its own colour; the design asks for two soft layers in the page's hue.
+ * semantics and the shape clip are Material's.
  */
 @Composable
 fun LayerCard(
@@ -61,7 +56,6 @@ fun LayerCard(
     val layers = LocalPlazaLayers.current
     val colors = CardDefaults.cardColors(containerColor = layers.card)
     val border = layers.cardBorderStroke
-    val shadowed = modifier.cardShadow(shape, layers.shadows)
     val body: @Composable ColumnScope.() -> Unit = {
         Column(
             modifier = Modifier.fillMaxWidth().padding(contentPadding),
@@ -70,9 +64,9 @@ fun LayerCard(
         )
     }
     if (onClick != null) {
-        Card(onClick = onClick, modifier = shadowed, shape = shape, colors = colors, border = border, content = body)
+        Card(onClick = onClick, modifier = modifier, shape = shape, colors = colors, border = border, content = body)
     } else {
-        Card(modifier = shadowed, shape = shape, colors = colors, border = border, content = body)
+        Card(modifier = modifier, shape = shape, colors = colors, border = border, content = body)
     }
 }
 

@@ -29,17 +29,13 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.geometry.translate
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Outline
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -56,7 +52,6 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import io.github.plaza.designsys.theme.LocalPlazaLayers
 import io.github.plaza.designsys.theme.PlazaLayers
-import io.github.plaza.designsys.theme.cardShadow
 
 /**
  * One row of a grouped list — the white card of rows every settings page, inbox, history and tools
@@ -70,10 +65,7 @@ import io.github.plaza.designsys.theme.cardShadow
  * - **One card, not tiles.** Material separates segments with a gap and small inner corners; here the
  *   rows are flush, square at the seams and rounded only at the group's outer corners ([groupShape]),
  *   with an inset hairline at the top of every row but the first.
- * - **The card's shadow, across rows.** A group is often spread over the items of a `LazyColumn`, so
- *   each row casts a slice of it ([groupSlice]); drawn per row unclipped, each would lay a band
- *   across its neighbour. Inside a [GroupCard] the card is already drawn and the row adds only its
- *   hairline.
+ * - Each lazy row draws its slice of the outer outline. Inside a [GroupCard] it adds only its hairline.
  *
  * [first] and [last] say where the row sits in its group; a group of one is both.
  *
@@ -322,16 +314,11 @@ private fun Modifier.groupDivider(
     }
 
 /**
- * Draws this node as one row's slice of a group card: the card colour clipped to [groupShape], 墨水屏's
- * outline, the hairline above every row but the first, and a slice of the card's shadow.
+ * Draws the card background, its outer outline and the inset divider for one row.
  *
  * [GroupedListItem] is built on it. Use it directly only for a row that carries a gesture of its own
  * and so cannot be the list item itself — a swipe-to-dismiss row keeps the card still while the item
  * inside it moves.
- *
- * The shadow is what makes slicing work: each slice's shadow is clipped to its own height and only the
- * first and last may cast past their outer edge, so the two sides line up from slice to slice into the
- * shadow of one card. A shadow per row unclipped would lay a band across every seam.
  *
  * Takes [layers] rather than reading [LocalPlazaLayers] so it stays a plain modifier factory.
  */
@@ -352,22 +339,7 @@ private fun Modifier.groupSlice(
     val divider = if (first) Modifier else Modifier.groupDivider(layers, dividerStart)
     if (!drawCard) return then(divider)
     val shape = groupShape(first, last)
-    val shadowed =
-        if (!layers.shadows) {
-            this
-        } else {
-            this
-                .drawWithContent {
-                    val bleed = SLICE_SHADOW_BLEED.toPx()
-                    clipRect(
-                        left = -bleed,
-                        top = if (first) -bleed else 0f,
-                        right = size.width + bleed,
-                        bottom = if (last) size.height + bleed else size.height,
-                    ) { this@drawWithContent.drawContent() }
-                }.cardShadow(SliceShadowShape(first, last), enabled = true)
-        }
-    return shadowed
+    return this
         .clip(shape)
         .background(layers.card)
         .then(layers.cardBorder?.let { Modifier.groupOutline(it, first, last) } ?: Modifier)
@@ -375,7 +347,7 @@ private fun Modifier.groupSlice(
 }
 
 /**
- * 墨水屏's outline for one slice: the card's sides, plus its top or bottom only where this slice is
+ * The outline for one slice: the card's sides, plus its top or bottom only where this slice is
  * the group's end. The seam edges are drawn past the slice and clipped away, so the sides run
  * unbroken from row to row and no seam gets a rule of its own on top of the hairline.
  */
@@ -384,59 +356,17 @@ private fun Modifier.groupOutline(
     first: Boolean,
     last: Boolean,
 ): Modifier =
-    drawWithContent {
-        drawContent()
+    drawWithCache {
         val stroke = 1.dp.toPx()
         val top = if (first) stroke / 2 else -stroke
         val bottom = if (last) size.height - stroke / 2 else size.height + stroke
         val outline = groupShape(first, last).createOutline(Size(size.width - stroke, bottom - top), layoutDirection, this)
-        translate(left = stroke / 2, top = top) { drawOutline(outline, color, style = Stroke(stroke)) }
+        val style = Stroke(stroke)
+        onDrawWithContent {
+            drawContent()
+            translate(left = stroke / 2, top = top) { drawOutline(outline, color, style = style) }
+        }
     }
-
-/** Comfortably past the widest layer of `cardShadow` — 18dp of blur pushed 6dp down. */
-private val SLICE_SHADOW_BLEED = 32.dp
-
-/**
- * What one slice casts its shadow from: its own shape, run on past each seam by [SLICE_SHADOW_BLEED].
- *
- * Cast from the row's own shape, a middle row's side shadow faded out towards both of its seams, so
- * the card's edges came out as a notch of light at every seam. Stretched, every slice casts a section
- * of one long card, and [groupSlice]'s clip trims it back to the row.
- *
- * Always as a path, whatever [groupShape] hands back. Compose's shadow renderer (ui-graphics
- * 1.12.0-rc01, `ShadowRenderer.updateParamsFromOutline`) keeps only the corner radius of an
- * `Outline.Rectangle`, and of an `Outline.Rounded` whose corners are all alike, and casts that at the
- * node's own size and position — so a middle row, whose shape is a plain rectangle, lost its stretch
- * and went on fading at both seams. A path is the one outline it casts where it is. Remove the
- * conversion if the renderer comes to honour a rectangle's bounds.
- */
-private class SliceShadowShape(
-    private val first: Boolean,
-    private val last: Boolean,
-) : Shape {
-    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
-        // A group of one is the whole card, and has nothing to stretch past.
-        if (first && last) return groupShape(first = true, last = true).createOutline(size, layoutDirection, density)
-        val bleed = with(density) { SLICE_SHADOW_BLEED.toPx() }
-        val top = if (first) 0f else -bleed
-        val bottom = if (last) size.height else size.height + bleed
-        val outline = groupShape(first, last).createOutline(Size(size.width, bottom - top), layoutDirection, density)
-        val shift = Offset(0f, top)
-        return Outline.Generic(
-            Path().apply {
-                when (outline) {
-                    is Outline.Rectangle -> addRect(outline.rect.translate(shift))
-                    is Outline.Rounded -> addRoundRect(outline.roundRect.translate(shift))
-                    is Outline.Generic -> addPath(outline.path, shift)
-                }
-            },
-        )
-    }
-
-    override fun equals(other: Any?): Boolean = other is SliceShadowShape && other.first == first && other.last == last
-
-    override fun hashCode(): Int = 31 * first.hashCode() + last.hashCode()
-}
 
 /**
  * The switch a toggle row carries: Material's own, with the tick in its thumb while it is on.

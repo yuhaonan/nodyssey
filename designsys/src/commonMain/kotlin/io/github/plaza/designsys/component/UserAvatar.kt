@@ -17,11 +17,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import coil3.compose.LocalPlatformContext
+import coil3.request.ImageRequest
+import coil3.size.Scale
 
 /**
  * The avatar shape: a squircle-ish rounded square at 31% — 10dp on a 32dp list avatar, 14dp on the
@@ -79,8 +83,13 @@ fun UserAvatar(
         fallback(modifier.size(size))
         return
     }
+    val context = LocalPlatformContext.current
+    val pixels = with(LocalDensity.current) { size.roundToPx().coerceAtLeast(1) }
+    val request = remember(context, url, pixels) {
+        ImageRequest.Builder(context).data(url).size(pixels).scale(Scale.FILL).build()
+    }
     AsyncImage(
-        model = url,
+        model = request,
         contentDescription = null,
         contentScale = ContentScale.Crop,
         onError = { failed = true },

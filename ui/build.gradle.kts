@@ -16,6 +16,10 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
+composeCompiler {
+    stabilityConfigurationFiles.add(rootProject.layout.projectDirectory.file("compose-stability.conf"))
+}
+
 kotlin {
     // The same desktop JVM `:designsys` and `:shared` carry, and for the same reason: it is the
     // cheapest place to find out whether a screen still needs Android under it.

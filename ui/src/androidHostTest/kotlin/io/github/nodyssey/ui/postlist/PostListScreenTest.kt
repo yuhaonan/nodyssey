@@ -416,6 +416,7 @@ class PostListScreenTest {
         val listState = feedStates.listState(null, FeedSort.LAST_REPLY)
         setScreen((1..40).map { feedPost(it.toLong(), "post $it") }, feedStates = feedStates)
 
+        val viewport = composeRule.runOnIdle { listState.layoutInfo.viewportSize }
         feedList().performTouchInput { swipeUp() }
 
         composeRule.onNodeWithContentDescription("排序方式").assertIsNotDisplayed()
@@ -425,6 +426,7 @@ class PostListScreenTest {
         // The header folding is not the feed scrolling. With a collapse limit that never got
         // published, the header folded exactly like this and then swallowed the rest of the drag.
         composeRule.runOnIdle {
+            assertEquals(viewport, listState.layoutInfo.viewportSize)
             assertTrue(listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)
         }
     }

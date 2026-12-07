@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.pager.HorizontalPager
@@ -63,7 +62,9 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -73,6 +74,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -91,7 +93,6 @@ import io.github.nodyssey.data.OfflineFirstPostRepository
 import io.github.nodyssey.model.FeedSort
 import io.github.nodyssey.model.PostSummary
 import io.github.nodyssey.ui.common.BoardTag
-import io.github.nodyssey.ui.common.CollapsingHeader
 import io.github.nodyssey.ui.common.EmptyFeedState
 import io.github.nodyssey.ui.common.FeedSortOrder
 import io.github.nodyssey.ui.common.JumpDestination
@@ -163,6 +164,7 @@ import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.jetbrains.compose.resources.stringResource
+import kotlin.math.roundToInt
 
 /**
  * Stateful entry point. It only wires the ViewModel to the stateless [PostListScreen] below, which is
@@ -487,28 +489,7 @@ fun PostListScreen(
      * they did before. What it adds is a way to *arrive* — the same pairing the comment thread and
      * 管理记录 use, and the reason the control is shared with them rather than written again here.
      */
-    var showPageSheet by remember { mutableStateOf(false) }
     val showPageBar = state.pageBarEnabled && state.totalPages > 1 && posts.itemCount > 0
-
-    /*
-     * The page the reader is looking at, which on an appending list is not the page most recently
-     * fetched. Held rather than derived because a row can be a placeholder: outside the loaded window
-     * there is no page to read off, and the last real answer beats a guess.
-     */
-    var visiblePage by remember { mutableIntStateOf(state.startPage) }
-    LaunchedEffect(posts, listState, state.startPage) {
-        // A jump names its destination before the rows arrive, which is the one moment the reader is
-        // watching the bar for confirmation that the tap landed.
-        visiblePage = state.startPage
-        snapshotFlow { listState.firstVisibleItemIndex to posts.itemCount }
-            .collect { (index, count) ->
-                if (index >= count) return@collect
-                // Rows from before the jump are still on screen while the replacement loads. The
-                // window can never begin before the page it was sent to, so anything earlier than
-                // that is a leftover rather than an answer.
-                posts.peek(index)?.page?.takeIf { it >= state.startPage }?.let { visiblePage = it }
-            }
-    }
 
     /**
      * 上一页 / 下一页 on a list that is one continuous scroll: the step is a scroll wherever it can be,
@@ -559,37 +540,6 @@ fun PostListScreen(
     Scaffold(
         modifier = modifier,
         snackbarHost = { SnackbarHost(snackbarHostState) },
-        topBar = {
-            Column {
-                HomeHeader(
-                    sort = state.sort,
-                    onSortChange = onSortChange,
-                    onSearch = onSearch,
-                    account = state.account,
-                    onAccountClick = onAccountClick,
-                    scrollBehavior = topBarScrollBehavior,
-                )
-                BoardStrip(
-                    boards = state.boards,
-                    parkedBoards = state.parkedBoards,
-                    selectedSlug = state.categorySlug,
-                    // The pill follows the finger: the page the pager is heading for, which moves on
-                    // once a drag has gone a short way towards it (the pager's positional threshold,
-                    // not halfway) and is the destination at once for a tap. The selection itself
-                    // only lands when the swipe settles — see above — and the strip waiting for it
-                    // lit the new pill a beat after the page had arrived. 综合 is a page whose slug
-                    // is null, so only a page that does not exist falls back to the selection.
-                    highlightedSlug =
-                    if (pagerState.targetPage in boards.indices) {
-                        boards[pagerState.targetPage].slug
-                    } else {
-                        state.categorySlug
-                    },
-                    onBoardClick = onBoardClick,
-                    onArrangementChange = onArrangementChange,
-                )
-            }
-        },
         floatingActionButton = {
             // With 翻页栏 on, 发帖 moves *into* the toolbar's own FAB slot rather than standing beside
             // it — two floating things in the same corner is what Material's slot exists to prevent,
@@ -613,55 +563,160 @@ fun PostListScreen(
         Box(
             Modifier
                 .padding(padding.withoutBottom())
-                .fillMaxSize(),
+                .fillMaxSize()
+                .clipToBounds(),
         ) {
-            HorizontalPager(
-                state = pagerState,
-                // Keyed by board, so parking one or dragging it up the strip moves its page with it
-                // rather than handing its rows to whichever board inherited the index.
-                key = { index -> boards.getOrNull(index)?.slug ?: FRONT_PAGE_KEY },
-                modifier = Modifier.fillMaxSize(),
-            ) { index ->
-                val board = boards.getOrNull(index) ?: return@HorizontalPager
-                BoardFeed(
-                    board = board,
-                    posts = postsFor(board.slug),
-                    listState = feedStates.listState(board.slug, state.sort),
-                    onPostClick = onPostClick,
-                    onSignInClick = onSignInClick,
-                    onRecoverInBrowser = onRecoverInBrowser,
-                    onBrowseElsewhere = { onBoardClick(null) },
-                    navigationBarScrollConnection = navigationBarScrollConnection,
-                    topBarScrollBehavior = topBarScrollBehavior,
-                    bottomInset = bottomInset,
-                )
+            HomeFeedLayout(
+                scrollBehavior = topBarScrollBehavior,
+                header = {
+                    HomeHeader(
+                        sort = state.sort,
+                        onSortChange = onSortChange,
+                        onSearch = onSearch,
+                        account = state.account,
+                        onAccountClick = onAccountClick,
+                    )
+                },
+                boardStrip = {
+                    BoardStrip(
+                        boards = state.boards,
+                        parkedBoards = state.parkedBoards,
+                        selectedSlug = state.categorySlug,
+                        // The pill follows the finger: the page the pager is heading for, which moves on
+                        // once a drag has gone a short way towards it (the pager's positional threshold,
+                        // not halfway) and is the destination at once for a tap. The selection itself
+                        // only lands when the swipe settles — see above — and the strip waiting for it
+                        // lit the new pill a beat after the page had arrived. 综合 is a page whose slug
+                        // is null, so only a page that does not exist falls back to the selection.
+                        highlightedSlug =
+                        if (pagerState.targetPage in boards.indices) {
+                            boards[pagerState.targetPage].slug
+                        } else {
+                            state.categorySlug
+                        },
+                        onBoardClick = onBoardClick,
+                        onArrangementChange = onArrangementChange,
+                    )
+                },
+            ) { headerHeight ->
+                HorizontalPager(
+                    state = pagerState,
+                    // Keyed by board, so parking one or dragging it up the strip moves its page with it
+                    // rather than handing its rows to whichever board inherited the index.
+                    key = { index -> boards.getOrNull(index)?.slug ?: FRONT_PAGE_KEY },
+                    modifier = Modifier.fillMaxSize(),
+                ) { index ->
+                    val board = boards.getOrNull(index) ?: return@HorizontalPager
+                    BoardFeed(
+                        board = board,
+                        posts = postsFor(board.slug),
+                        listState = feedStates.listState(board.slug, state.sort),
+                        onPostClick = onPostClick,
+                        onSignInClick = onSignInClick,
+                        onRecoverInBrowser = onRecoverInBrowser,
+                        onBrowseElsewhere = { onBoardClick(null) },
+                        navigationBarScrollConnection = navigationBarScrollConnection,
+                        topBarScrollBehavior = topBarScrollBehavior,
+                        headerHeight = headerHeight,
+                        bottomInset = bottomInset,
+                    )
+                }
             }
 
             if (showPageBar) {
-                FeedPageBar(
-                    // The same sticky direction state the FAB follows, rather than a second nested
-                    // scroll connection of the toolbar's own: two of them reading the same gesture
-                    // would disagree at the threshold and the bar would collapse out of step with
-                    // the navigation bar it sits above.
-                    expanded = !navigationBarHidden || showPageSheet,
-                    page = visiblePage,
+                FeedPageControls(
+                    posts = posts,
+                    listState = listState,
+                    startPage = state.startPage,
                     totalPages = state.totalPages,
-                    onPrevious = { goToPage((visiblePage - 1).coerceAtLeast(1)) },
-                    onNext = { goToPage((visiblePage + 1).coerceAtMost(state.totalPages)) },
-                    onPageClick = { showPageSheet = true },
+                    expanded = !navigationBarHidden,
+                    goToPage = ::goToPage,
                     onCreatePost = onCreatePost,
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(bottom = bottomInset),
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(bottom = bottomInset),
                 )
             }
         }
     }
+}
 
+/**
+ * Measures the pager for the folded viewport. Header motion only places the three layers, keeping
+ * the first row and the refresh indicator against the strip even on a board restored at row zero.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun HomeFeedLayout(
+    scrollBehavior: TopAppBarScrollBehavior,
+    header: @Composable () -> Unit,
+    boardStrip: @Composable () -> Unit,
+    feed: @Composable (headerHeight: Dp) -> Unit,
+) {
+    SubcomposeLayout(Modifier.fillMaxSize()) { constraints ->
+        val loose = constraints.copy(minHeight = 0)
+        val headerBar = subcompose("header", header).single().measure(loose)
+        val stripConstraints = loose.copy(maxHeight = (constraints.maxHeight - headerBar.height).coerceAtLeast(0))
+        val strip = subcompose("boards") { Box { boardStrip() } }.single().measure(stripConstraints)
+        val limit = -headerBar.height.toFloat()
+        val state = scrollBehavior.state
+        if (state.heightOffsetLimit != limit) state.heightOffsetLimit = limit
+
+        val headerHeight = headerBar.height.toDp()
+        val pagerConstraints = Constraints.fixed(constraints.maxWidth, (constraints.maxHeight - strip.height).coerceAtLeast(0))
+        val pager = subcompose("feed") { feed(headerHeight) }.single().measure(pagerConstraints)
+        layout(constraints.maxWidth, constraints.maxHeight) {
+            val offset = state.heightOffset.coerceIn(limit, 0f).roundToInt()
+            headerBar.placeWithLayer(0, offset)
+            strip.placeWithLayer(0, headerBar.height + offset)
+            pager.placeWithLayer(0, headerBar.height + strip.height + offset)
+        }
+    }
+}
+
+@Composable
+private fun FeedPageControls(
+    posts: LazyPagingItems<FeedPost>,
+    listState: LazyListState,
+    startPage: Int,
+    totalPages: Int,
+    expanded: Boolean,
+    goToPage: (Int) -> Unit,
+    onCreatePost: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var showPageSheet by remember { mutableStateOf(false) }
+    /*
+     * The page the reader is looking at, which on an appending list is not the page most recently
+     * fetched. Held rather than derived because a row can be a placeholder: outside the loaded window
+     * there is no page to read off, and the last real answer beats a guess.
+     */
+    var visiblePage by remember { mutableIntStateOf(startPage) }
+    LaunchedEffect(posts, listState, startPage) {
+        // A jump names its destination before the rows arrive, which is the one moment the reader is
+        // watching the bar for confirmation that the tap landed.
+        visiblePage = startPage
+        snapshotFlow {
+            val index = listState.firstVisibleItemIndex
+            if (index < posts.itemCount) posts.peek(index)?.page else null
+        }.collect { page ->
+            // A jump can leave old rows on screen until the replacement arrives.
+            if (page != null && page >= startPage) visiblePage = page
+        }
+    }
+
+    FeedPageBar(
+        expanded = expanded || showPageSheet,
+        page = visiblePage,
+        totalPages = totalPages,
+        onPrevious = { goToPage((visiblePage - 1).coerceAtLeast(1)) },
+        onNext = { goToPage((visiblePage + 1).coerceAtMost(totalPages)) },
+        onPageClick = { showPageSheet = true },
+        onCreatePost = onCreatePost,
+        modifier = modifier,
+    )
     if (showPageSheet) {
         PageJumpSheet(
             page = visiblePage,
-            totalPages = state.totalPages,
+            totalPages = totalPages,
             // The site's own page size rather than a count of what is loaded: on a feed the reader
             // scrolls through, "已载入 N 个帖子" is a number that only ever goes up and says nothing
             // about where any page is.
@@ -681,7 +736,7 @@ fun PostListScreen(
             onDismiss = { showPageSheet = false },
             onGo = { target ->
                 showPageSheet = false
-                goToPage(target.coerceIn(1, state.totalPages.coerceAtLeast(1)))
+                goToPage(target.coerceIn(1, totalPages.coerceAtLeast(1)))
             },
         )
     }
@@ -706,7 +761,7 @@ private fun BoardFeed(
     onBrowseElsewhere: () -> Unit,
     navigationBarScrollConnection: NavigationBarScrollConnection,
     topBarScrollBehavior: TopAppBarScrollBehavior,
-    /** The bottom bar's height, which the list scrolls under rather than stopping at. */
+    headerHeight: Dp,
     bottomInset: Dp,
 ) {
     val refreshState = posts.loadState.refresh
@@ -716,9 +771,20 @@ private fun BoardFeed(
     // cannot point at.
     val elsewhere = onBrowseElsewhere.takeIf { board.slug != null }
 
-    // Crossfade rather than a hard swap: a skeleton that snaps to content flashes, and the
-    // structure underneath is identical anyway, so there is nothing to animate but opacity.
-    Crossfade(targetState = showSkeleton, label = "feed-skeleton") { skeleton ->
+    // Empty and error views center their actions in the visible part of the pager.
+    val emptyBottomPadding =
+        if (posts.itemCount == 0) {
+            with(LocalDensity.current) {
+                (headerHeight + topBarScrollBehavior.state.heightOffset.toDp()).coerceAtLeast(0.dp)
+            }
+        } else {
+            0.dp
+        }
+    Crossfade(
+        targetState = showSkeleton,
+        modifier = Modifier.padding(bottom = emptyBottomPadding),
+        label = "feed-skeleton",
+    ) { skeleton ->
         when {
             skeleton -> FeedSkeleton()
 
@@ -781,13 +847,20 @@ private fun BoardFeed(
                             start = LayerPageGutter,
                             end = LayerPageGutter,
                             top = Spacing.xs,
-                            bottom = FeedBottomClearance + bottomInset,
+                            bottom = FeedBottomClearance + bottomInset + headerHeight,
                         ),
                         verticalArrangement = Arrangement.spacedBy(LayerCardGap),
                     ) {
                         items(
                             count = posts.itemCount,
                             key = posts.itemKey { it.summary.postId },
+                            contentType = { index ->
+                                when (posts.peek(index)?.summary?.isPinned) {
+                                    null -> "placeholder"
+                                    true -> "pinned"
+                                    false -> "post"
+                                }
+                            },
                         ) { index ->
                             // Null is a counted row outside the loaded window, not a missing
                             // one. Skipping it would collapse the space it is holding and
@@ -883,17 +956,9 @@ private const val APPEND_WAIT_MILLIS = 15_000L
  * `enterAlways`, the same as the navigation bar — while the board strip under them stays pinned,
  * since it is navigation and the one thing a reader reaches for mid-feed.
  *
- * A [CollapsingHeader] rather than a `TopAppBar`: Material's bars take one title and a row of icon
- * actions, and the second line here is a search field, which no bar slot holds. The scroll behaviour
- * is still Material's, and [CollapsingHeader] keeps the half of the contract `TopAppBar` would have
- * kept — publishing the collapse limit from its measure pass. Publishing it from anywhere the header
- * does not recompose leaves the limit at `-Float.MAX_VALUE`, and `enterAlways` then swallows every
- * vertical drag before the feed sees it.
- *
  * 搜索 is a field-shaped button rather than a field: tapping it opens the search screen, where the
  * real `SearchBar` lives with its tabs and history. Typing here would have to duplicate all of that.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun HomeHeader(
     sort: FeedSort,
@@ -901,12 +966,8 @@ private fun HomeHeader(
     onSearch: () -> Unit,
     account: HomeAccount?,
     onAccountClick: () -> Unit,
-    scrollBehavior: TopAppBarScrollBehavior,
 ) {
-    CollapsingHeader(
-        scrollBehavior = scrollBehavior,
-        modifier = Modifier.windowInsetsPadding(TopAppBarDefaults.windowInsets),
-    ) {
+    Column {
         Row(
             modifier = Modifier
                 .fillMaxWidth()

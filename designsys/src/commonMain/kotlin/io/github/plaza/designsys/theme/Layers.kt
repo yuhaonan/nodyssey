@@ -19,14 +19,14 @@ import androidx.compose.ui.unit.dp
  *
  * This is the whole of the 轻盈层叠 direction. Rather than rows split by dividers on one flat surface,
  * the page recedes to a grey (`surfaceContainer`), content sits on the brightest surface there is
- * with a shadow barely strong enough to register, and floating controls — the FAB, a menu — sit one
+ * with a subtle outline, and floating controls — the FAB, a menu — sit one
  * step higher. Front-to-back order does the grouping.
  *
  * Material has no single role for "the page" or "a card on it", and which role plays each part is
  * not the same in every mode, which is why this is its own object rather than a set of call-site
  * choices:
  *
- * - **Light**: page `surfaceContainer`, card `surfaceContainerLowest` (white), soft shadows.
+ * - **Light**: page `surfaceContainer`, card `surfaceContainerLowest` (white), a faint outline.
  * - **Dark**: the ladder inverts — lower tones are darker — so the page takes `surface` and a card
  *   is *lighter* than it (`surfaceContainer`). No shadows: a shadow on a near-black page is
  *   invisible and only costs a blur.
@@ -54,13 +54,13 @@ data class PlazaLayers(
     val divider: Color,
     /** Whether [cardShadow] and [floatShadow] draw anything. */
     val shadows: Boolean,
-    /** An outline for cards, where shadows cannot be drawn and tone cannot separate them (墨水屏). */
+    /** A faint edge on light cards and a high-contrast edge on e-ink. */
     val cardBorder: Color?,
 )
 
 /**
  * [PlazaLayers.cardBorder] as the 1dp stroke a `Surface`, a chip or a `Card` takes — null wherever
- * there is no outline to draw, which is everywhere but 墨水屏.
+ * the card is separated by tone alone.
  */
 val PlazaLayers.cardBorderStroke: BorderStroke?
     get() = cardBorder?.let { BorderStroke(1.dp, it) }
@@ -113,7 +113,7 @@ fun plazaLayers(
                 inset = scheme.surfaceContainer,
                 divider = scheme.outlineVariant.copy(alpha = DIVIDER_ALPHA),
                 shadows = true,
-                cardBorder = null,
+                cardBorder = scheme.outlineVariant.copy(alpha = 0.35f),
             )
     }
 
@@ -131,23 +131,15 @@ val LocalPlazaLayers = staticCompositionLocalOf { plazaLayers(lightColorScheme()
  */
 private val ShadowInk = Color(0xFF172830)
 
-/**
- * A card's shadow — two layers, a tight contact shadow and a wide soft one, because a single blur
- * either looks like a smudge (wide) or like a border (tight).
- *
- * A plain function of [enabled] rather than a composable modifier: a caller reads
- * [PlazaLayers.shadows] once and passes it, which keeps this an ordinary chain of `dropShadow`s.
- */
+/** A shallow contact edge for raised controls. */
 fun Modifier.cardShadow(
     shape: Shape,
     enabled: Boolean,
 ): Modifier =
-    if (!enabled) {
-        this
+    if (enabled) {
+        dropShadow(shape, Shadow(radius = 0.dp, color = ShadowInk, offset = DpOffset(0.dp, 1.dp), alpha = 0.08f))
     } else {
         this
-            .dropShadow(shape, Shadow(radius = 2.dp, color = ShadowInk, offset = DpOffset(0.dp, 1.dp), alpha = 0.05f))
-            .dropShadow(shape, Shadow(radius = 18.dp, color = ShadowInk, offset = DpOffset(0.dp, 6.dp), alpha = 0.06f))
     }
 
 /** One step above [cardShadow]: a FAB, a floating toolbar, a popup menu. */

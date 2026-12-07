@@ -10,6 +10,10 @@ plugins {
     alias(libs.plugins.compose.multiplatform)
 }
 
+composeCompiler {
+    stabilityConfigurationFiles.add(rootProject.layout.projectDirectory.file("compose-stability.conf"))
+}
+
 kotlin {
     // The desktop JVM, and the reason it is here is that it is the cheapest possible proof: this
     // module is 6,600 lines of Compose that used to be unable to compile for anything but Android,
