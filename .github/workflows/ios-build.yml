@@ -1,0 +1,162 @@
+name: iOS SideStore build
+
+'on':
+  workflow_dispatch:
+    inputs:
+      publish_sidestore:
+        description: Publish the IPA and update the SideStore source
+        type: boolean
+        default: true
+      version_suffix:
+        description: 'Optional suffix for the displayed version and filename, e.g. -beta.1'
+        type: string
+        default: ''
+  push:
+    branches: [main]
+    paths:
+      - 'iosapp/**'
+      - 'ui/**'
+      - 'designsys/**'
+      - 'shared/**'
+      - 'richtext/**'
+      - 'gradle/**'
+      - 'build-logic/**'
+      - 'gradle.properties'
+      - '.github/workflows/ios-build.yml'
+      - 'scripts/generate-sidestore-source.py'
+
+concurrency:
+  group: ios-build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    outputs:
+      ipa: ${{ steps.version.outputs.ipa }}
+      display: ${{ steps.version.outputs.display }}
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Resolve device build version
+        id: version
+        env:
+          SUFFIX: ${{ inputs.version_suffix }}
+        run: |
+          declared=$(sed -n 's/^nodyssey\.versionName=//p' gradle.properties)
+          version=${declared%%-*}
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$SUFFIX" =~ ^[a-zA-Z0-9._-]{0,40}$ ]]; then
+            echo "::error::Expected an X.Y.Z version and a filename-safe suffix of at most 40 characters."
+            exit 1
+          fi
+          echo "display=$version$SUFFIX" >> "$GITHUB_OUTPUT"
+          # SideStore compares major.minor.patch for stable releases.
+          patch=${version##*.}
+          version="${version%.*}.$((10#$patch + GITHUB_RUN_NUMBER))"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "ipa=nodyssey-ios-$version$SUFFIX-b$GITHUB_RUN_NUMBER.ipa" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: android-actions/setup-android@v4
+
+      - uses: actions/cache@v6
+        with:
+          path: ~/.konan
+          key: konan-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
+          restore-keys: konan-${{ runner.os }}-
+
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          cache-read-only: false
+
+      - name: Run the common tests on Kotlin/Native
+        run: ./gradlew :shared:macosArm64Test
+
+      - name: Archive and package the unsigned Release app
+        env:
+          GRADLE_OPTS: -Dorg.gradle.jvmargs="-Xmx5g -XX:MaxMetaspaceSize=2g -Dfile.encoding=UTF-8"
+          VERSION: ${{ steps.version.outputs.version }}
+          IPA: ${{ steps.version.outputs.ipa }}
+        run: |
+          archive="$RUNNER_TEMP/Nodyssey.xcarchive"
+          xcodebuild -project iosapp/Nodyssey.xcodeproj -scheme Nodyssey \
+            -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+            -archivePath "$archive" archive CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER"
+
+          cd "$RUNNER_TEMP"
+          mkdir Payload
+          cp -R "$archive/Products/Applications/Nodyssey.app" Payload/
+          plist=Payload/Nodyssey.app/Info.plist
+          test "$(plutil -extract CFBundleShortVersionString raw "$plist")" = "$VERSION"
+          test "$(plutil -extract CFBundleVersion raw "$plist")" = "$GITHUB_RUN_NUMBER"
+          zip -qry "$IPA" Payload
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.version.outputs.ipa }}
+          path: ${{ runner.temp }}/${{ steps.version.outputs.ipa }}
+          archive: false
+          overwrite: true
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    if: github.event_name == 'push' || inputs.publish_sidestore
+    runs-on: ubuntu-latest
+    concurrency:
+      group: publish-sidestore
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.build.outputs.ipa }}
+          path: ${{ runner.temp }}
+
+      - name: Publish IPA and advance the subscription feed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IPA: ${{ needs.build.outputs.ipa }}
+          DISPLAY: ${{ needs.build.outputs.display }}
+        run: |
+          cp scripts/generate-sidestore-source.py "$RUNNER_TEMP/"
+          if [[ -n "$(git ls-remote --heads origin refs/heads/sidestore)" ]]; then
+            git fetch --depth=1 origin refs/heads/sidestore
+            git switch -c sidestore FETCH_HEAD
+          else
+            git switch --orphan sidestore
+          fi
+          python3 "$RUNNER_TEMP/generate-sidestore-source.py" "$RUNNER_TEMP/$IPA" source.json \
+            --repository "$GITHUB_REPOSITORY" --sha "$GITHUB_SHA" \
+            --date "$(date -u +%FT%TZ)" --display="$DISPLAY"
+          git add source.json
+          if git diff --cached --quiet; then
+            echo "SideStore already lists this build or a newer one."
+            exit 0
+          fi
+
+          if ! gh release view ios-latest >/dev/null 2>&1; then
+            gh release create ios-latest --target "$GITHUB_SHA" --prerelease \
+              --title 'Nodyssey iOS builds' --notes 'Unsigned iPhone builds for SideStore and AltStore.'
+          fi
+          gh release upload ios-latest "$RUNNER_TEMP/$IPA" --clobber
+          source_url="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/sidestore/source.json"
+          printf '# Nodyssey for iPhone\n\nAdd this source in SideStore or AltStore:\n\n%s\n' "$source_url" > README.md
+          git add README.md
+          git -c user.name='github-actions[bot]' \
+            -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -m "Publish Nodyssey iOS build $GITHUB_RUN_NUMBER"
+          git push origin HEAD:refs/heads/sidestore
