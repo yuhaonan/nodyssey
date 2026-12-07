@@ -1,0 +1,36 @@
+{
+  "name": "Nodyssey (yuhaonan)",
+  "subtitle": "Personal iOS builds",
+  "description": "Unsigned Nodyssey builds from yuhaonan/nodyssey for SideStore and AltStore.",
+  "identifier": "io.github.yuhaonan.nodyssey.source",
+  "sourceURL": "https://raw.githubusercontent.com/yuhaonan/nodyssey/sidestore/source.json",
+  "apps": [
+    {
+      "name": "Nodyssey",
+      "bundleIdentifier": "io.github.nodyssey",
+      "developerName": "Nodyssey contributors · yuhaonan build",
+      "localizedDescription": "A NodeSeek forum client for iPhone.",
+      "iconURL": "https://raw.githubusercontent.com/yuhaonan/nodyssey/47cac0635093955e22ba5bfcc9cf56b3382cb7ae/app/src/main/res/mipmap-xxxhdpi/ic_launcher.webp",
+      "tintColor": "#40658A",
+      "versions": [
+        {
+          "version": "1.2.23",
+          "buildVersion": "1",
+          "marketingVersion": "1.2.22 (1)",
+          "date": "2026-12-07T09:51:25Z",
+          "localizedDescription": "Build 1 from commit 47cac0635093.",
+          "downloadURL": "https://github.com/yuhaonan/nodyssey/releases/download/ios-latest/nodyssey-ios-1.2.23-b1.ipa",
+          "size": 18602849,
+          "minOSVersion": "16.0"
+        }
+      ],
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {
+          "NSCameraUsageDescription": "拍一张照片用作头像。照片只会上传到 NodeSeek，不会发往别处。",
+          "NSPhotoLibraryAddUsageDescription": "把看到的图片存进相册。"
+        }
+      }
+    }
+  ]
+}
