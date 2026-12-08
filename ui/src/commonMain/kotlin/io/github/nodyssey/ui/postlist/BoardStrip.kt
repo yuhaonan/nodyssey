@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
@@ -63,6 +64,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -84,8 +86,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import io.github.nodyssey.data.Board
-import io.github.nodyssey.ui.common.boardFamilyColors
-import io.github.nodyssey.ui.common.boardFamilyOf
 import io.github.nodyssey.ui.common.longPressToEdit
 import io.github.nodyssey.ui.resources.Res
 import io.github.nodyssey.ui.resources.action_hide_all_boards
@@ -98,8 +98,10 @@ import io.github.nodyssey.ui.resources.board_park
 import io.github.nodyssey.ui.resources.board_parked
 import io.github.nodyssey.ui.resources.board_parked_title
 import io.github.nodyssey.ui.resources.board_restore
+import io.github.plaza.designsys.component.LayerPageGutter
 import io.github.plaza.designsys.component.PlazaBackHandler
 import io.github.plaza.designsys.component.PlazaChipDefaults
+import io.github.plaza.designsys.component.fadingEndEdge
 import io.github.plaza.designsys.theme.LocalEinkMode
 import io.github.plaza.designsys.theme.LocalPlazaLayers
 import io.github.plaza.designsys.theme.Spacing
@@ -211,7 +213,7 @@ internal fun BoardStrip(
             )
             // Air above the pills, whether the header is showing or folded away over them; the list's
             // own top padding makes up the rest below.
-            .padding(top = Spacing.sm, bottom = Spacing.xs),
+            .padding(top = Spacing.xs, bottom = Spacing.sm),
     ) {
         AnimatedVisibility(visible = editing) {
             BoardEditHeader(
@@ -242,7 +244,7 @@ internal fun BoardStrip(
                     firstRowInset = if (editing) 0.dp else ToggleWidth + PillGap,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = Spacing.md, end = ToggleEndInset),
+                        .padding(start = LayerPageGutter, end = ToggleEndInset),
                     onBoardClick = { slug ->
                         onBoardClick(slug)
                         expanded = false
@@ -264,8 +266,10 @@ internal fun BoardStrip(
                 Row(Modifier.fillMaxWidth()) {
                     LazyRow(
                         state = rowState,
-                        modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(start = Spacing.md, end = Spacing.xs),
+                        modifier = Modifier
+                            .weight(1f)
+                            .fadingEndEdge(rowState, length = 28.dp),
+                        contentPadding = PaddingValues(start = LayerPageGutter, end = Spacing.md),
                         horizontalArrangement = Arrangement.spacedBy(PillGap),
                     ) {
                         items(count = boards.size, key = { boards[it].slug ?: FRONT_PAGE_KEY }) { index ->
@@ -355,16 +359,19 @@ private fun BoardToggle(
     onClick: () -> Unit,
 ) {
     val layers = LocalPlazaLayers.current
+    val eink = LocalEinkMode.current
     FilledTonalIconButton(
         onClick = onClick,
         // 墨水屏 draws the raised tone as the page's own paper, and the outline is all that shows a
         // key there.
-        modifier = Modifier.size(width = ToggleWidth, height = PillHeight).cardBorder(layers, PillShape),
+        modifier = Modifier.size(width = ToggleWidth, height = PillHeight).then(
+            if (eink) Modifier.cardBorder(layers, PillShape) else Modifier,
+        ),
         shape = PillShape,
         colors =
         IconButtonDefaults.filledTonalIconButtonColors(
-            containerColor = layers.raised,
-            contentColor = MaterialTheme.colorScheme.onSurface,
+            containerColor = if (eink) layers.raised else MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.72f),
+            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
         ),
     ) {
         // The two states through one hole, so they trade places rather than cut. The specs are read
@@ -706,18 +713,23 @@ private fun BoardPill(
     onClick: () -> Unit,
     editing: Boolean = false,
 ) {
+    val eink = LocalEinkMode.current
+    val scheme = MaterialTheme.colorScheme
     val colors =
-        if (board.slug == null) {
+        if (eink) {
             PlazaChipDefaults.filterChipColors()
         } else {
-            val family = boardFamilyColors(boardFamilyOf(board.slug, board.title))
             PlazaChipDefaults
-                .filterChipColors(containerColor = family.container, labelColor = family.content, iconColor = family.content)
+                .filterChipColors(
+                    containerColor = scheme.surfaceContainerHighest.copy(alpha = 0.72f),
+                    labelColor = scheme.onSurfaceVariant,
+                    iconColor = scheme.onSurfaceVariant,
+                )
                 .copy(
-                    selectedContainerColor = family.accent,
-                    selectedLabelColor = family.onAccent,
-                    selectedLeadingIconColor = family.onAccent,
-                    selectedTrailingIconColor = family.onAccent,
+                    selectedContainerColor = scheme.primary,
+                    selectedLabelColor = scheme.onPrimary,
+                    selectedLeadingIconColor = scheme.onPrimary,
+                    selectedTrailingIconColor = scheme.onPrimary,
                 )
         }
     val parkLabel = stringResource(Res.string.board_park)
@@ -762,7 +774,7 @@ private fun BoardPill(
         },
         shape = PillShape,
         colors = colors,
-        border = PlazaChipDefaults.border(selected),
+        border = if (eink) PlazaChipDefaults.border(selected) else null,
     )
 }
 
@@ -883,23 +895,19 @@ internal fun List<BoardSlot>.reorderedFor(
 /** 综合 has no slug, and a list key has to be something. */
 internal const val FRONT_PAGE_KEY = "front"
 
-private val ToggleWidth = 32.dp
+private val ToggleWidth = 30.dp
 
 /** Where the toggle stops short of the display edge. */
-private val ToggleEndInset = Spacing.sm
+private val ToggleEndInset = LayerPageGutter
 
 private val ToggleIconSize = 18.dp
 
 /**
- * A board pill is the app's chip — a soft rectangle rather than a capsule, so a row of them reads as
- * tabs — a step under [PlazaChipDefaults.Height] and its corner, as the Lean round's 2a draws the strip:
- * this is navigation the reader passes over on every screen of the feed, not a form. Compose still
- * hit-tests a pill this short at 48dp.
+ * A board pill on the home strip: a compact capsule matching Apple HIG navigation pills.
  */
 private val PillHeight = 30.dp
 
-private val PillShape
-    @Composable get() = MaterialTheme.shapes.small
+private val PillShape: Shape = CircleShape
 
 private val PillGap = 6.dp
 

@@ -8,6 +8,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -34,13 +35,16 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -66,6 +70,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.nodyssey.core.NodeSeekSite.COMMENTS_PER_PAGE
@@ -89,10 +94,10 @@ import io.github.plaza.designsys.component.TonalTile
 import io.github.plaza.designsys.theme.ControlShape
 import io.github.plaza.designsys.theme.LocalEinkMode
 import io.github.plaza.designsys.theme.LocalPlazaLayers
-import io.github.plaza.designsys.theme.Sizes
 import io.github.plaza.designsys.theme.Spacing
 import io.github.plaza.designsys.theme.TABULAR_FIGURES
 import io.github.plaza.designsys.theme.cardBorderStroke
+import io.github.plaza.designsys.theme.floatShadow
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -137,64 +142,81 @@ fun PageJumpRail(
     modifier: Modifier = Modifier,
 ) {
     val motionScheme = MaterialTheme.motionScheme
-    // No arrangement spacing: each key paints 40dp inside a 48dp touch slot, and the 4dp of slack
-    // that leaves on every side is exactly the 8dp gap the design draws between two keys. Asking for
-    // 8dp on top of it would space them 16dp apart, and shrinking the slot to close the gap would
-    // put a 40dp target under a thumb.
-    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        PageKey(
-            onClick = onPageClick,
-            contentDescription = stringResource(Res.string.page_jump_page_of, page, totalPages),
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = page.toString(),
-                    style = PageNumberStyle,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                )
-                Text(
-                    text = stringResource(Res.string.page_jump_of_total, totalPages),
-                    style = PageTotalStyle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                )
-            }
-        }
-        // Retracting upwards, into the page key rather than into the FAB below: the two keys belong
-        // to the number they step, and the FAB is not theirs to grow out of.
-        AnimatedVisibility(
-            visible = expanded,
-            enter = expandVertically(motionScheme.fastSpatialSpec(), Alignment.Top) +
-                fadeIn(motionScheme.defaultEffectsSpec()),
-            exit = shrinkVertically(motionScheme.fastSpatialSpec(), Alignment.Top) +
-                fadeOut(motionScheme.fastEffectsSpec()),
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                PageKey(
-                    onClick = onPrevious,
-                    enabled = page > 1,
-                    contentDescription = stringResource(Res.string.page_jump_previous),
-                ) {
-                    Icon(Icons.Default.KeyboardArrowUp, contentDescription = null)
+    val layers = LocalPlazaLayers.current
+    val eink = LocalEinkMode.current
+    val dividerThickness = if (eink) 1.dp else 0.5.dp
+    Surface(
+        shape = CircleShape,
+        color = if (eink) layers.raised else layers.card.copy(alpha = 0.92f),
+        border = if (eink) BorderStroke(1.dp, MaterialTheme.colorScheme.outline) else layers.cardBorderStroke,
+        modifier = modifier
+            .width(PageCapsuleWidth)
+            .floatShadow(CircleShape, layers.shadows),
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            PageCapsuleKey(
+                onClick = onPageClick,
+                height = PageCapsuleWidth,
+                contentDescription = stringResource(Res.string.page_jump_page_of, page, totalPages),
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = page.toString(),
+                        style = PageNumberStyle,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                    )
+                    Text(
+                        text = stringResource(Res.string.page_jump_of_total, totalPages),
+                        style = PageTotalStyle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
                 }
-                PageKey(
-                    onClick = onNext,
-                    enabled = page < totalPages,
-                    contentDescription = stringResource(Res.string.page_jump_next),
-                ) {
-                    Icon(Icons.Default.KeyboardArrowDown, contentDescription = null)
+            }
+            AnimatedVisibility(
+                visible = expanded,
+                enter = expandVertically(motionScheme.fastSpatialSpec(), Alignment.Top) +
+                    fadeIn(motionScheme.defaultEffectsSpec()),
+                exit = shrinkVertically(motionScheme.fastSpatialSpec(), Alignment.Top) +
+                    fadeOut(motionScheme.fastEffectsSpec()),
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    HorizontalDivider(
+                        modifier = Modifier.width(PageCapsuleDividerWidth),
+                        thickness = dividerThickness,
+                        color = layers.divider,
+                    )
+                    PageCapsuleKey(
+                        onClick = onPrevious,
+                        height = PageCapsuleArrowHeight,
+                        enabled = page > 1,
+                        contentDescription = stringResource(Res.string.page_jump_previous),
+                    ) {
+                        Icon(Icons.Default.KeyboardArrowUp, contentDescription = null, modifier = Modifier.size(18.dp))
+                    }
+                    HorizontalDivider(
+                        modifier = Modifier.width(PageCapsuleDividerWidth),
+                        thickness = dividerThickness,
+                        color = layers.divider,
+                    )
+                    PageCapsuleKey(
+                        onClick = onNext,
+                        height = PageCapsuleArrowHeight,
+                        enabled = page < totalPages,
+                        contentDescription = stringResource(Res.string.page_jump_next),
+                    ) {
+                        Icon(Icons.Default.KeyboardArrowDown, contentDescription = null, modifier = Modifier.size(18.dp))
+                    }
                 }
             }
         }
     }
 }
 
-/** What a key paints. The rest of its [Sizes.minTouchTarget] slot is the gap to the next one. */
-private val PageKeySize = 40.dp
-
-/** Enough to lift a key off a list that scrolls under it, and no more — the FAB below owns the corner. */
-private val PageKeyElevation = 2.dp
+private val PageCapsuleWidth = 40.dp
+private val PageCapsuleArrowHeight = 36.dp
+private val PageCapsuleDividerWidth = 24.dp
 
 private const val DISABLED_KEY_ALPHA = 0.38f
 
@@ -214,49 +236,32 @@ private val PageTotalStyle =
         fontFeatureSettings = TABULAR_FIGURES,
     )
 
-/**
- * One key of the rail: 40dp of paint, centred in a touch target that clears Material's minimum.
- *
- * [contentDescription] replaces whatever is inside rather than joining it, so the page key is read
- * as "第 2 / 12 页" and not as the two numbers it is drawn from.
- */
 @Composable
-private fun PageKey(
+private fun PageCapsuleKey(
     onClick: () -> Unit,
+    height: Dp,
     contentDescription: String,
     enabled: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val eink = LocalEinkMode.current
-    Box(modifier = Modifier.size(Sizes.minTouchTarget), contentAlignment = Alignment.Center) {
-        Surface(
-            onClick = onClick,
-            enabled = enabled,
-            shape = ControlShape,
-            // The raised layer, not the page's grey: the rail floats over cards and over the gaps
-            // between them, and a key the colour of the gaps disappeared into them there.
-            color = LocalPlazaLayers.current.raised,
-            // Material's Surface leaves a disabled one looking exactly like a live one, so the end
-            // of the run has to be said here: at page 1 上一页 is still drawn, and still does nothing.
-            contentColor =
-            if (enabled) {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            } else {
-                // Half-transparent ink is a grey the panel has to invent; `outlineVariant` is
-                // one it already has, and it is the grey every other muted thing here uses.
-                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = DISABLED_KEY_ALPHA)
-                    .takeIf { !eink } ?: MaterialTheme.colorScheme.outlineVariant
-            },
-            // A key is a pale square on a pale ground, and the shadow is what makes it a key.
-            // On paper the shadow cannot be drawn, so the outline takes the job over.
-            shadowElevation = if (eink) 0.dp else PageKeyElevation,
-            border = if (eink) BorderStroke(1.dp, MaterialTheme.colorScheme.outline) else null,
-            modifier = Modifier.size(PageKeySize),
+    val ink =
+        if (enabled) {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = DISABLED_KEY_ALPHA)
+                .takeIf { !eink } ?: MaterialTheme.colorScheme.outlineVariant
+        }
+    CompositionLocalProvider(LocalContentColor provides ink) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(height)
+                .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+            contentAlignment = Alignment.Center,
         ) {
             Box(
-                modifier = Modifier
-                    .size(PageKeySize)
-                    .clearAndSetSemantics { this.contentDescription = contentDescription },
+                modifier = Modifier.clearAndSetSemantics { this.contentDescription = contentDescription },
                 contentAlignment = Alignment.Center,
             ) {
                 content()

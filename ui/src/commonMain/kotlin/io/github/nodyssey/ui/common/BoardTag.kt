@@ -11,6 +11,7 @@ import io.github.nodyssey.ui.resources.board_family_flagged
 import io.github.nodyssey.ui.resources.board_family_technical
 import io.github.nodyssey.ui.resources.board_family_trade
 import io.github.plaza.designsys.component.TonalTag
+import io.github.plaza.designsys.theme.LocalEinkMode
 import io.github.plaza.designsys.theme.LocalPlazaExtraColors
 import org.jetbrains.compose.resources.StringResource
 
@@ -136,10 +137,11 @@ fun BoardTag(
     if (title.isNullOrBlank()) return
 
     val colors = boardFamilyColors(boardFamilyOf(slug, title))
+    val container = if (LocalEinkMode.current) colors.container else colors.container.copy(alpha = 0.68f)
 
     TonalTag(
         text = title,
-        containerColor = colors.container,
+        containerColor = container,
         contentColor = colors.content,
         modifier = modifier,
     )

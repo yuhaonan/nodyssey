@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -43,14 +44,17 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -63,6 +67,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalDensity
@@ -149,13 +158,13 @@ import io.github.plaza.designsys.component.PlazaIcons
 import io.github.plaza.designsys.component.PrefetchAvatars
 import io.github.plaza.designsys.component.SkeletonBar
 import io.github.plaza.designsys.component.UserAvatar
+import io.github.plaza.designsys.theme.LocalEinkMode
 import io.github.plaza.designsys.theme.LocalPlazaLayers
 import io.github.plaza.designsys.theme.PlazaTheme
 import io.github.plaza.designsys.theme.Sizes
 import io.github.plaza.designsys.theme.Spacing
 import io.github.plaza.designsys.theme.cardBorder
 import io.github.plaza.designsys.theme.cardBorderStroke
-import io.github.plaza.designsys.theme.cardShadow
 import io.github.plaza.designsys.theme.readableWidth
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -218,7 +227,6 @@ fun PostListRoute(
  * concern rather than hand-written bookkeeping. Previews stay possible because a [PagingData] can be
  * built from a plain list.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PostListScreen(
     state: PostListUiState,
@@ -337,24 +345,23 @@ fun PostListScreen(
         }
 
     /*
-     * The 排序 / 搜索 row rides the scroll; the board strip under it does not.
-     *
-     * Only the app bar is given a scroll behaviour, so the strip — which is navigation, and the one
-     * thing a reader reaches for mid-feed — stays put while 排序 and 搜索 fold away. `enterAlways`
-     * rather than the navigation bar's sticky threshold: the bar is what those two live in, and a
-     * short drag back up has to be enough to reach them.
+     * Only post-scroll motion drives the home header so the list never loses drag deltas or shifts
+     * under the user's finger.
      */
-    val topBarScrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior()
+    val headerScrollState = remember { HomeHeaderScrollState() }
+    val showStripHairline by remember(listState, headerScrollState) {
+        derivedStateOf {
+            headerScrollState.heightOffset < -1f ||
+                listState.firstVisibleItemIndex > 0 ||
+                listState.firstVisibleItemScrollOffset > 0
+        }
+    }
 
     /**
      * Unfolds the app bar without a gesture, for the jumps that put the list back at its first row.
-     *
-     * The bar collapses only against scroll deltas it has consumed, so a programmatic scroll leaves it
-     * folded at the top of the feed — the one place there is nothing left to scroll back up through.
      */
     fun revealTopBar() {
-        topBarScrollBehavior.state.heightOffset = 0f
-        topBarScrollBehavior.state.contentOffset = 0f
+        headerScrollState.reveal()
     }
 
     /*
@@ -567,7 +574,8 @@ fun PostListScreen(
                 .clipToBounds(),
         ) {
             HomeFeedLayout(
-                scrollBehavior = topBarScrollBehavior,
+                scrollState = headerScrollState,
+                showHairline = { showStripHairline },
                 header = {
                     HomeHeader(
                         sort = state.sort,
@@ -598,7 +606,7 @@ fun PostListScreen(
                         onArrangementChange = onArrangementChange,
                     )
                 },
-            ) { headerHeight ->
+            ) { topChromeHeight ->
                 HorizontalPager(
                     state = pagerState,
                     // Keyed by board, so parking one or dragging it up the strip moves its page with it
@@ -616,8 +624,8 @@ fun PostListScreen(
                         onRecoverInBrowser = onRecoverInBrowser,
                         onBrowseElsewhere = { onBoardClick(null) },
                         navigationBarScrollConnection = navigationBarScrollConnection,
-                        topBarScrollBehavior = topBarScrollBehavior,
-                        headerHeight = headerHeight,
+                        headerScrollState = headerScrollState,
+                        topChromeHeight = topChromeHeight,
                         bottomInset = bottomInset,
                     )
                 }
@@ -639,35 +647,110 @@ fun PostListScreen(
     }
 }
 
+@Stable
+private class HomeHeaderScrollState {
+    var heightOffsetLimit by mutableFloatStateOf(0f)
+    private var _heightOffset by mutableFloatStateOf(0f)
+
+    var heightOffset: Float
+        get() = _heightOffset
+        set(value) {
+            _heightOffset =
+                if (heightOffsetLimit < 0f) {
+                    value.coerceIn(heightOffsetLimit, 0f)
+                } else {
+                    0f
+                }
+        }
+
+    val collapsedFraction: Float
+        get() = if (heightOffsetLimit >= 0f) 0f else (heightOffset / heightOffsetLimit).coerceIn(0f, 1f)
+
+    fun reveal() {
+        heightOffset = 0f
+    }
+
+    val nestedScrollConnection: NestedScrollConnection =
+        object : NestedScrollConnection {
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource,
+            ): Offset {
+                if (heightOffsetLimit >= 0f) return Offset.Zero
+                if (consumed.y != 0f) {
+                    heightOffset += consumed.y
+                    return Offset.Zero
+                }
+                if (available.y > 0f && heightOffset < 0f) {
+                    val previous = heightOffset
+                    heightOffset += available.y
+                    return Offset(0f, heightOffset - previous)
+                }
+                return Offset.Zero
+            }
+        }
+}
+
 /**
- * Measures the pager for the folded viewport. Header motion only places the three layers, keeping
- * the first row and the refresh indicator against the strip even on a board restored at row zero.
+ * Keeps the pager viewport fixed while translating only the overlay header and board strip layers.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun HomeFeedLayout(
-    scrollBehavior: TopAppBarScrollBehavior,
+    scrollState: HomeHeaderScrollState,
+    showHairline: () -> Boolean,
     header: @Composable () -> Unit,
     boardStrip: @Composable () -> Unit,
-    feed: @Composable (headerHeight: Dp) -> Unit,
+    feed: @Composable (topChromeHeight: Dp) -> Unit,
 ) {
+    val layers = LocalPlazaLayers.current
+    val eink = LocalEinkMode.current
+    val chromeColor = if (eink) layers.page else layers.page.copy(alpha = 0.94f)
+    val dividerColor = layers.divider
+    val dividerStroke = if (eink) 1.dp else 0.5.dp
     SubcomposeLayout(Modifier.fillMaxSize()) { constraints ->
         val loose = constraints.copy(minHeight = 0)
-        val headerBar = subcompose("header", header).single().measure(loose)
+        val headerBar =
+            subcompose("header") {
+                Box(Modifier.fillMaxWidth().background(chromeColor)) { header() }
+            }.single().measure(loose)
         val stripConstraints = loose.copy(maxHeight = (constraints.maxHeight - headerBar.height).coerceAtLeast(0))
-        val strip = subcompose("boards") { Box { boardStrip() } }.single().measure(stripConstraints)
+        val strip =
+            subcompose("boards") {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(chromeColor)
+                        .drawWithContent {
+                            drawContent()
+                            if (showHairline()) {
+                                val stroke = dividerStroke.toPx()
+                                val y = size.height - stroke / 2f
+                                drawLine(
+                                    color = dividerColor,
+                                    start = Offset(0f, y),
+                                    end = Offset(size.width, y),
+                                    strokeWidth = stroke,
+                                )
+                            }
+                        },
+                ) {
+                    boardStrip()
+                }
+            }.single().measure(stripConstraints)
         val limit = -headerBar.height.toFloat()
-        val state = scrollBehavior.state
-        if (state.heightOffsetLimit != limit) state.heightOffsetLimit = limit
+        if (scrollState.heightOffsetLimit != limit) scrollState.heightOffsetLimit = limit
 
-        val headerHeight = headerBar.height.toDp()
-        val pagerConstraints = Constraints.fixed(constraints.maxWidth, (constraints.maxHeight - strip.height).coerceAtLeast(0))
-        val pager = subcompose("feed") { feed(headerHeight) }.single().measure(pagerConstraints)
+        val topChromeHeight = (headerBar.height + strip.height).toDp()
+        val pagerConstraints = Constraints.fixed(constraints.maxWidth, constraints.maxHeight)
+        val pager = subcompose("feed") { feed(topChromeHeight) }.single().measure(pagerConstraints)
         layout(constraints.maxWidth, constraints.maxHeight) {
-            val offset = state.heightOffset.coerceIn(limit, 0f).roundToInt()
-            headerBar.placeWithLayer(0, offset)
+            val offset = scrollState.heightOffset.coerceIn(limit, 0f).roundToInt()
+            pager.place(0, 0)
+            headerBar.placeWithLayer(0, offset) {
+                alpha = 1f - scrollState.collapsedFraction
+            }
             strip.placeWithLayer(0, headerBar.height + offset)
-            pager.placeWithLayer(0, headerBar.height + strip.height + offset)
         }
     }
 }
@@ -760,8 +843,8 @@ private fun BoardFeed(
     onRecoverInBrowser: (String) -> Unit,
     onBrowseElsewhere: () -> Unit,
     navigationBarScrollConnection: NavigationBarScrollConnection,
-    topBarScrollBehavior: TopAppBarScrollBehavior,
-    headerHeight: Dp,
+    headerScrollState: HomeHeaderScrollState,
+    topChromeHeight: Dp,
     bottomInset: Dp,
 ) {
     val refreshState = posts.loadState.refresh
@@ -771,47 +854,41 @@ private fun BoardFeed(
     // cannot point at.
     val elsewhere = onBrowseElsewhere.takeIf { board.slug != null }
 
-    // Empty and error views center their actions in the visible part of the pager.
-    val emptyBottomPadding =
-        if (posts.itemCount == 0) {
-            with(LocalDensity.current) {
-                (headerHeight + topBarScrollBehavior.state.heightOffset.toDp()).coerceAtLeast(0.dp)
-            }
-        } else {
-            0.dp
-        }
     Crossfade(
         targetState = showSkeleton,
-        modifier = Modifier.padding(bottom = emptyBottomPadding),
         label = "feed-skeleton",
     ) { skeleton ->
         when {
-            skeleton -> FeedSkeleton()
+            skeleton -> FeedSkeleton(modifier = Modifier.padding(top = topChromeHeight))
 
             // An error only takes over the screen when there is nothing cached to show. With
             // rows on screen the failure is not worth losing the content over.
             posts.itemCount == 0 && refreshState is LoadState.Error -> {
                 val error = refreshState.error.toSiteError()
-                SiteErrorState(
-                    error = error,
-                    onRetry = posts::refresh,
-                    // Both recoveries open a browser, but not the same page: a challenge is
-                    // cleared on the list URL, a locked board on the sign-in page.
-                    //
-                    // 去验证 is named rather than left to fall back on [onOpenBrowser]. They
-                    // happen to be the same closure here, and the fallback is what let other
-                    // screens hand a challenge to a plain reading web view without anything
-                    // saying so.
-                    onOpenBrowser = { onRecoverInBrowser(error.webViewUrl(NodeSeekSite.BASE_URL)) },
-                    onVerify = onRecoverInBrowser,
-                    onSignIn = onSignInClick,
-                    boardTitle = board.title.takeIf { board.slug != null },
-                    onBrowseElsewhere = elsewhere,
-                )
+                Box(Modifier.fillMaxSize().padding(top = topChromeHeight)) {
+                    SiteErrorState(
+                        error = error,
+                        onRetry = posts::refresh,
+                        // Both recoveries open a browser, but not the same page: a challenge is
+                        // cleared on the list URL, a locked board on the sign-in page.
+                        //
+                        // 去验证 is named rather than left to fall back on [onOpenBrowser]. They
+                        // happen to be the same closure here, and the fallback is what let other
+                        // screens hand a challenge to a plain reading web view without anything
+                        // saying so.
+                        onOpenBrowser = { onRecoverInBrowser(error.webViewUrl(NodeSeekSite.BASE_URL)) },
+                        onVerify = onRecoverInBrowser,
+                        onSignIn = onSignInClick,
+                        boardTitle = board.title.takeIf { board.slug != null },
+                        onBrowseElsewhere = elsewhere,
+                    )
+                }
             }
 
             posts.itemCount == 0 && refreshState is LoadState.NotLoading ->
-                EmptyFeedState(onBrowseElsewhere = elsewhere)
+                Box(Modifier.fillMaxSize().padding(top = topChromeHeight)) {
+                    EmptyFeedState(onBrowseElsewhere = elsewhere)
+                }
 
             else -> {
                 // The rows carry their author's face, and one HTML page hands over fifty
@@ -826,28 +903,38 @@ private fun BoardFeed(
                     size = CardAvatarSize,
                     urlAt = { index -> posts.peek(index)?.summary?.avatarUrl },
                 )
+                val pullToRefreshState = rememberPullToRefreshState()
+                val density = LocalDensity.current
                 PullToRefreshBox(
                     isRefreshing = refreshState is LoadState.Loading,
                     onRefresh = posts::refresh,
+                    state = pullToRefreshState,
+                    indicator = {
+                        PullToRefreshDefaults.Indicator(
+                            state = pullToRefreshState,
+                            isRefreshing = refreshState is LoadState.Loading,
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .graphicsLayer {
+                                    translationY =
+                                        with(density) { topChromeHeight.toPx() } + headerScrollState.heightOffset
+                                },
+                        )
+                    },
                 ) {
                     LazyColumn(
                         state = listState,
                         modifier = Modifier
                             .fillMaxHeight()
-                            // The direction detector goes outside the app bar's connection so
-                            // it reads the raw gesture. Nested first, the app bar would eat
-                            // the first 64dp of every downward scroll into its own collapse
-                            // and the navigation bar would only start hiding afterwards.
                             .nestedScroll(navigationBarScrollConnection)
-                            .nestedScroll(topBarScrollBehavior.nestedScrollConnection)
+                            .nestedScroll(headerScrollState.nestedScrollConnection)
                             .readableWidth(),
-                        // Room under the last card for the FAB, so the foot of the feed can be read
-                        // without the button sitting on it.
+                        // Top padding clears the overlay chrome while bottom keeps the last card above the FAB.
                         contentPadding = PaddingValues(
                             start = LayerPageGutter,
                             end = LayerPageGutter,
-                            top = Spacing.xs,
-                            bottom = FeedBottomClearance + bottomInset + headerHeight,
+                            top = topChromeHeight + Spacing.xs,
+                            bottom = FeedBottomClearance + bottomInset,
                         ),
                         verticalArrangement = Arrangement.spacedBy(LayerCardGap),
                     ) {
@@ -907,11 +994,9 @@ private fun FeedPageBar(
     modifier: Modifier = Modifier,
 ) {
     Column(
-        modifier = modifier.padding(Spacing.lg),
+        modifier = modifier.padding(end = LayerPageGutter, bottom = Spacing.md),
         horizontalAlignment = Alignment.End,
-        // The thread's measurement, for the thread's reason: the rail's bottom key carries 4dp of
-        // touch-target slack under its paint, so 4dp here draws as the design's 8dp.
-        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         PageJumpRail(
             expanded = expanded,
@@ -971,9 +1056,9 @@ private fun HomeHeader(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                // The site button's own 8dp inset puts the wordmark on the 16dp margin; the account's
-                // 48dp target is drawn 6dp off the edge, which lands its 28dp face on the same 16dp.
-                .padding(start = Spacing.sm, end = AccountEndInset),
+                .heightIn(min = 44.dp)
+                // Aligns the site wordmark on the 12dp gutter while keeping the 48dp account target comfortable.
+                .padding(start = Spacing.xs, end = AccountEndInset),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             SiteSwitcher(account = account, modifier = Modifier.weight(1f))
@@ -982,7 +1067,7 @@ private fun HomeHeader(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = Spacing.md),
+                .padding(start = LayerPageGutter, end = LayerPageGutter, bottom = Spacing.xs),
             horizontalArrangement = Arrangement.spacedBy(HeaderControlGap),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -1013,10 +1098,8 @@ private fun AccountButton(
             Box(
                 modifier = Modifier
                     .size(AccountAvatarSize)
-                    .cardShadow(AccountAvatarShape, LocalPlazaLayers.current.shadows)
                     .clip(AccountAvatarShape)
                     .background(LocalPlazaLayers.current.raised)
-                    // The search pill's outline, for the same reason: on 墨水屏 it is the only edge.
                     .cardBorder(LocalPlazaLayers.current, AccountAvatarShape),
                 contentAlignment = Alignment.Center,
             ) {
@@ -1026,19 +1109,19 @@ private fun AccountButton(
     }
 }
 
-/** 28dp: the account's face at the end of the bar, drawn inside its 48dp target. */
-private val AccountAvatarSize = 28.dp
+/** 30dp: the account's face at the end of the bar, drawn inside its 48dp target. */
+private val AccountAvatarSize = 30.dp
 
-private val AccountAvatarShape = RoundedCornerShape(8.dp)
+private val AccountAvatarShape = CircleShape
 
 /** Where the account's 48dp target stops short of the edge — see the header row that uses it. */
-private val AccountEndInset = 6.dp
+private val AccountEndInset = 4.dp
 
 /** Between the search pill and 排序. */
-private val HeaderControlGap = 6.dp
+private val HeaderControlGap = 8.dp
 
-/** The search pill and 排序 beside it, a step under a 48dp control; Compose still hit-tests them at 48. */
-private val HeaderControlHeight = 40.dp
+/** Compact Apple HIG search bar & sort control height. */
+private val HeaderControlHeight = 36.dp
 
 /** The glyphs in the header's controls, a step under Material's 24dp. */
 private val HeaderIconSize = 18.dp
@@ -1050,15 +1133,14 @@ private fun SearchPill(
     modifier: Modifier = Modifier,
 ) {
     val layers = LocalPlazaLayers.current
-    val shape = MaterialTheme.shapes.medium
+    val eink = LocalEinkMode.current
+    val shape = RoundedCornerShape(10.dp)
     Surface(
         onClick = onClick,
         shape = shape,
-        color = layers.raised,
-        border = layers.cardBorderStroke,
-        modifier = modifier
-            .height(HeaderControlHeight)
-            .cardShadow(shape, layers.shadows),
+        color = if (eink) layers.raised else MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.72f),
+        border = if (eink) layers.cardBorderStroke else null,
+        modifier = modifier.height(HeaderControlHeight),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = Spacing.md),
@@ -1083,7 +1165,7 @@ private fun SearchPill(
     }
 }
 
-/** 排序, as a square-cornered button beside the search pill with its menu anchored under it. */
+/** 排序, as a compact circle button beside the search bar with its menu anchored under it. */
 @Composable
 private fun SortButton(
     sort: FeedSort,
@@ -1091,19 +1173,18 @@ private fun SortButton(
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     val layers = LocalPlazaLayers.current
-    val shape = MaterialTheme.shapes.medium
+    val eink = LocalEinkMode.current
+    val shape = CircleShape
     Box {
         FilledIconButton(
             onClick = { menuOpen = true },
             shape = shape,
             modifier = Modifier
                 .size(HeaderControlHeight)
-                .cardShadow(shape, layers.shadows)
-                // As the search pill beside it: on 墨水屏 the raised tone is the page's paper.
-                .cardBorder(layers, shape),
+                .then(if (eink) Modifier.cardBorder(layers, shape) else Modifier),
             colors =
             IconButtonDefaults.filledIconButtonColors(
-                containerColor = layers.raised,
+                containerColor = if (eink) layers.raised else MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.72f),
                 contentColor = MaterialTheme.colorScheme.onSurface,
             ),
         ) {
@@ -1153,7 +1234,8 @@ private fun SiteSwitcher(
             Text(
                 text = active.displayName,
                 style = MaterialTheme.typography.titleLarge.copy(
-                    fontSize = 20.sp,
+                    fontSize = 22.sp,
+                    letterSpacing = (-0.3).sp,
                     fontWeight = FontWeight.Bold,
                 ),
                 color = MaterialTheme.colorScheme.onSurface,
@@ -1337,8 +1419,8 @@ internal fun PostRow(
             ) {
                 Text(
                     text = summary.authorName,
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = MaterialTheme.colorScheme.onSurface,
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.80f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
@@ -1412,19 +1494,14 @@ private fun LastReply(
     }
 }
 
-/** The card's inset: 14dp at the sides and a little less below than above, where the counts sit low. */
-private val PostCardPadding = PaddingValues(start = 14.dp, end = 14.dp, top = Spacing.md, bottom = 10.dp)
+/** Card padding & inter-line spacing tuned for comfortable Apple HIG density. */
+private val PostCardPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
 
 /** Between the card's three lines. */
-private val PostCardLineGap = 6.dp
+private val PostCardLineGap = 7.dp
 
 /**
- * A pinned notice: one line on a tonal strip, above the cards rather than among them.
- *
- * Material's clickable `Surface` stands every surface in a 48dp touch slot, and a 36dp strip was
- * drawn centred in one: 6dp of nothing above and below each strip, so two pinned notices sat 18dp
- * apart where the cards under them sit 6. The slot is switched off here — the strip is the full
- * width of the page, which is target enough — so the gap between strips is the list's own.
+ * A pinned notice: one line on a subtle strip, above the cards rather than among them.
  */
 @Composable
 private fun PinnedRow(
@@ -1432,10 +1509,13 @@ private fun PinnedRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) = CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+    val layers = LocalPlazaLayers.current
+    val eink = LocalEinkMode.current
     Surface(
         onClick = onClick,
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = RoundedCornerShape(12.dp),
+        color = if (eink) layers.card else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.7f),
+        border = layers.cardBorderStroke,
         contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = modifier.fillMaxWidth().heightIn(min = 36.dp),
     ) {
