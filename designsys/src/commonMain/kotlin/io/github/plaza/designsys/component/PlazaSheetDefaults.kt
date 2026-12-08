@@ -17,7 +17,7 @@ import androidx.compose.ui.unit.dp
  * radius and gives the 44dp of air around Material's handle back to the content under it.
  */
 object PlazaSheetDefaults {
-    val shape: Shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+    val shape: Shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
 
     /**
      * Material's [BottomSheetDefaults.DragHandle] — its bar, its colour and the description a screen
@@ -50,5 +50,5 @@ object PlazaSheetDefaults {
 
     private val HandleHeight = 4.dp
     private val HandleTop = 8.dp
-    private val HandleBottom = 10.dp
+    private val HandleBottom = 8.dp
 }

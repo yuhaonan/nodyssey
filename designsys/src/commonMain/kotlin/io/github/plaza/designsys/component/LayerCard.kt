@@ -15,15 +15,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import io.github.plaza.designsys.theme.LocalEinkMode
 import io.github.plaza.designsys.theme.LocalPlazaLayers
 import io.github.plaza.designsys.theme.cardBorderStroke
 
 /**
- * A content card's corner radius: 16dp, still round enough to read as an object lifted off the page.
- * The Lean round's 2a took it down from 24, with the padding, gap and gutter below, so a phone shows
- * twice the feed it did; a grouped list's outer corners ([groupShape]) follow it.
+ * A content card's corner radius: 14dp, matching iOS inset-grouped proportions while reading as
+ * an object lifted off the page.
  */
-val LayerCardRadius = 16.dp
+val LayerCardRadius = 14.dp
 
 /** A content card's corners — see [LayerCardRadius]. */
 val LayerCardShape: Shape = RoundedCornerShape(LayerCardRadius)
@@ -32,10 +32,10 @@ val LayerCardShape: Shape = RoundedCornerShape(LayerCardRadius)
 private val LayerCardPadding = PaddingValues(12.dp)
 
 /** The gap between two cards in a list. Enough to see the page between them, not enough to break the list. */
-val LayerCardGap = 6.dp
+val LayerCardGap = 8.dp
 
 /** The page margin a list of cards sits in. Narrower than the text margin so a card's own padding lines its text up with the page's. */
-val LayerPageGutter = 8.dp
+val LayerPageGutter = 12.dp
 
 /**
  * One card on the page — see [io.github.plaza.designsys.theme.PlazaLayers] for why content is drawn
@@ -80,7 +80,7 @@ fun LayerDivider(
 ) {
     HorizontalDivider(
         modifier = modifier.padding(start = startInset),
-        thickness = 1.dp,
+        thickness = if (LocalEinkMode.current) 1.dp else 0.5.dp,
         color = LocalPlazaLayers.current.divider,
     )
 }

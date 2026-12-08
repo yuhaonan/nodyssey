@@ -1,6 +1,7 @@
 package io.github.plaza.designsys.component
 
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
@@ -37,6 +38,29 @@ fun Modifier.fadingEndEdge(
                 brush = Brush.horizontalGradient(
                     0f to Color.Black,
                     1f to Color.Black.copy(alpha = 1f - strength),
+                    startX = if (ltr) size.width - edge else edge,
+                    endX = if (ltr) size.width else 0f,
+                ),
+                blendMode = BlendMode.DstIn,
+            )
+        }
+
+/** Overload of [fadingEndEdge] for a horizontal `LazyRow` driven by [LazyListState]. */
+fun Modifier.fadingEndEdge(
+    listState: LazyListState,
+    length: Dp = 28.dp,
+): Modifier =
+    graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+        .drawWithContent {
+            drawContent()
+            if (!listState.canScrollForward) return@drawWithContent
+            val edge = length.toPx().coerceAtMost(size.width)
+            if (edge <= 0f) return@drawWithContent
+            val ltr = layoutDirection == LayoutDirection.Ltr
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    0f to Color.Black,
+                    1f to Color.Transparent,
                     startX = if (ltr) size.width - edge else edge,
                     endX = if (ltr) size.width else 0f,
                 ),

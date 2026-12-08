@@ -303,14 +303,15 @@ private fun Modifier.groupDivider(
     drawWithContent {
         drawContent()
         val start = start()
-        val y = 0.5.dp.toPx()
+        val stroke = if (!layers.shadows && layers.cardBorder != null) 1.dp.toPx() else 0.5.dp.toPx()
+        val y = stroke / 2
         val (from, to) =
             if (layoutDirection == LayoutDirection.Rtl) {
                 Offset(0f, y) to Offset(size.width - start, y)
             } else {
                 Offset(start, y) to Offset(size.width, y)
             }
-        drawLine(layers.divider, from, to, strokeWidth = 1.dp.toPx())
+        drawLine(layers.divider, from, to, strokeWidth = stroke)
     }
 
 /**
@@ -342,7 +343,7 @@ private fun Modifier.groupSlice(
     return this
         .clip(shape)
         .background(layers.card)
-        .then(layers.cardBorder?.let { Modifier.groupOutline(it, first, last) } ?: Modifier)
+        .then(layers.cardBorder?.let { Modifier.groupOutline(it, first, last, hairline = layers.shadows) } ?: Modifier)
         .then(divider)
 }
 
@@ -355,9 +356,10 @@ private fun Modifier.groupOutline(
     color: Color,
     first: Boolean,
     last: Boolean,
+    hairline: Boolean,
 ): Modifier =
     drawWithCache {
-        val stroke = 1.dp.toPx()
+        val stroke = if (hairline) 0.5.dp.toPx() else 1.dp.toPx()
         val top = if (first) stroke / 2 else -stroke
         val bottom = if (last) size.height - stroke / 2 else size.height + stroke
         val outline = groupShape(first, last).createOutline(Size(size.width - stroke, bottom - top), layoutDirection, this)

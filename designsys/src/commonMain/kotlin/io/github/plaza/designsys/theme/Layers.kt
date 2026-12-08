@@ -59,17 +59,16 @@ data class PlazaLayers(
 )
 
 /**
- * [PlazaLayers.cardBorder] as the 1dp stroke a `Surface`, a chip or a `Card` takes — null wherever
- * the card is separated by tone alone.
+ * @see [cardBorder] and [cardBorderStroke] (0.5dp in light, 1dp in e-ink).
  */
 val PlazaLayers.cardBorderStroke: BorderStroke?
-    get() = cardBorder?.let { BorderStroke(1.dp, it) }
+    get() = cardBorder?.let { BorderStroke(if (shadows) 0.5.dp else 1.dp, it) }
 
 /** [PlazaLayers.cardBorder] around a node that takes no border of its own; nothing where there is none. */
 fun Modifier.cardBorder(
     layers: PlazaLayers,
     shape: Shape,
-): Modifier = layers.cardBorder?.let { border(1.dp, it, shape) } ?: this
+): Modifier = layers.cardBorder?.let { border(if (layers.shadows) 0.5.dp else 1.dp, it, shape) } ?: this
 
 /**
  * Derives the layers from whichever scheme won — seed, character palette, system or 墨水屏 — so a
@@ -113,11 +112,11 @@ fun plazaLayers(
                 inset = scheme.surfaceContainer,
                 divider = scheme.outlineVariant.copy(alpha = DIVIDER_ALPHA),
                 shadows = true,
-                cardBorder = scheme.outlineVariant.copy(alpha = 0.35f),
+                cardBorder = scheme.outlineVariant.copy(alpha = 0.26f),
             )
     }
 
-private const val DIVIDER_ALPHA = 0.6f
+private const val DIVIDER_ALPHA = 0.45f
 
 /**
  * Defaults to the light layers of a stock scheme, so a composable previewed or tested outside
@@ -150,7 +149,5 @@ fun Modifier.floatShadow(
     if (!enabled) {
         this
     } else {
-        this
-            .dropShadow(shape, Shadow(radius = 4.dp, color = ShadowInk, offset = DpOffset(0.dp, 2.dp), alpha = 0.12f))
-            .dropShadow(shape, Shadow(radius = 24.dp, color = ShadowInk, offset = DpOffset(0.dp, 10.dp), alpha = 0.16f))
+        dropShadow(shape, Shadow(radius = 8.dp, color = ShadowInk, offset = DpOffset(0.dp, 3.dp), alpha = 0.10f))
     }

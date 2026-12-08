@@ -1,34 +1,42 @@
 package io.github.plaza.designsys.component
 
-import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.FloatingActionButtonDefaults
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import io.github.plaza.designsys.theme.ControlShape
+import io.github.plaza.designsys.theme.LocalEinkMode
 import io.github.plaza.designsys.theme.LocalPlazaLayers
 import io.github.plaza.designsys.theme.TABULAR_FIGURES
+import io.github.plaza.designsys.theme.cardBorderStroke
 import io.github.plaza.designsys.theme.floatShadow
 
 /**
- * The app's one extended FAB: Material's, at Material's own size, in `primaryContainer` at a
- * control's 14dp corner, lifted by the layer system's [floatShadow] rather than by Material's own
- * elevation — see [io.github.plaza.designsys.theme.PlazaLayers].
- *
- * The size is deliberately not set. The Lean round had it at 44dp, and Material's collapsed width is
- * its FAB token (56dp) with no parameter to change it, so a 44dp-high button folded into a 56×44
- * slab rather than a square. Left alone it folds into the 56dp square Material draws.
- *
- * [expanded] folds the label away and keeps the icon, the way the feed and the thread tuck the FAB
- * while the reader scrolls on. The label is also set as the button's description, because the
- * icon-and-text overload hides its label from semantics inside the animation that folds it, and the
- * button would otherwise be announced without a name.
+ * A capsule action pill following Apple HIG proportions: collapses cleanly into a circular button
+ * of height [PlazaFabHeight] when [expanded] is false, with semantics naming [text] throughout.
  */
 @Composable
 fun PlazaExtendedFab(
@@ -38,28 +46,49 @@ fun PlazaExtendedFab(
     modifier: Modifier = Modifier,
     expanded: Boolean = true,
 ) {
-    ExtendedFloatingActionButton(
-        text = {
-            Text(
-                text = text,
-                style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = TABULAR_FIGURES),
-            )
-        },
-        icon = { Icon(icon, contentDescription = null) },
+    val layers = LocalPlazaLayers.current
+    val eink = LocalEinkMode.current
+    val motionScheme = MaterialTheme.motionScheme
+    Surface(
         onClick = onClick,
-        expanded = expanded,
-        shape = ControlShape,
-        containerColor = MaterialTheme.colorScheme.primaryContainer,
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.primaryContainer,
         contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-        elevation = FloatingActionButtonDefaults.elevation(0.dp, 0.dp, 0.dp, 0.dp),
+        border = if (eink) BorderStroke(1.dp, MaterialTheme.colorScheme.outline) else layers.cardBorderStroke,
         modifier = modifier
-            .floatShadow(ControlShape, LocalPlazaLayers.current.shadows)
+            .heightIn(min = PlazaFabHeight)
+            .floatShadow(CircleShape, layers.shadows)
             .semantics { contentDescription = text },
-    )
+    ) {
+        Row(
+            modifier = Modifier
+                .height(PlazaFabHeight)
+                .widthIn(min = PlazaFabHeight)
+                .padding(horizontal = if (expanded) 16.dp else 12.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
+            AnimatedVisibility(
+                visible = expanded,
+                enter = expandHorizontally(motionScheme.fastSpatialSpec()) + fadeIn(motionScheme.defaultEffectsSpec()),
+                exit = shrinkHorizontally(motionScheme.fastSpatialSpec()) + fadeOut(motionScheme.fastEffectsSpec()),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = text,
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            fontFeatureSettings = TABULAR_FIGURES,
+                        ),
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
 }
 
-/**
- * What [PlazaExtendedFab] stands at, collapsed or not — for a list keeping its foot clear of it.
- * Material's FAB container height, which its defaults do not expose.
- */
-val PlazaFabHeight = 56.dp
+/** Container height of [PlazaExtendedFab], collapsed or expanded — for keeping list feet clear. */
+val PlazaFabHeight = 48.dp
