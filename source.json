@@ -10,9 +10,19 @@
       "bundleIdentifier": "io.github.nodyssey",
       "developerName": "Nodyssey contributors · yuhaonan build",
       "localizedDescription": "A NodeSeek forum client for iPhone.",
-      "iconURL": "https://raw.githubusercontent.com/yuhaonan/nodyssey/6ac9dbe5c22ccd22fc536f480c33d0a4d122a64e/app/src/main/res/mipmap-xxxhdpi/ic_launcher.webp",
+      "iconURL": "https://raw.githubusercontent.com/yuhaonan/nodyssey/22cb3b59ad5ac71a17f8159fdad5f11996c69f6e/app/src/main/res/mipmap-xxxhdpi/ic_launcher.webp",
       "tintColor": "#40658A",
       "versions": [
+        {
+          "version": "1.2.25",
+          "buildVersion": "3",
+          "marketingVersion": "1.2.22 (3)",
+          "date": "2026-12-14T07:30:19Z",
+          "localizedDescription": "Build 3 from commit 22cb3b59ad5a.",
+          "downloadURL": "https://github.com/yuhaonan/nodyssey/releases/download/ios-latest/nodyssey-ios-1.2.25-b3.ipa",
+          "size": 18595952,
+          "minOSVersion": "16.0"
+        },
         {
           "version": "1.2.24",
           "buildVersion": "2",
