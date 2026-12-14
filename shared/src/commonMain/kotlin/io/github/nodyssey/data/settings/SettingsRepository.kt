@@ -78,7 +78,7 @@ class SettingsRepository(
                     ?: PaletteStyle.SOFT,
                 savedThemes = decodeSavedThemes(preferences[KEY_SAVED_THEMES]),
                 fontScale = preferences[KEY_FONT_SCALE] ?: 1f,
-                oneHandMode = preferences[KEY_ONE_HAND_MODE] ?: true,
+                oneHandMode = preferences[KEY_ONE_HAND_MODE] ?: oneHandModeDefault,
                 einkMode = preferences[KEY_EINK_MODE] ?: false,
                 stickerUniformSize = preferences[KEY_STICKER_UNIFORM_SIZE] ?: true,
                 stickerSize = (preferences[KEY_STICKER_SIZE] ?: DEFAULT_STICKER_SIZE_SP)
@@ -795,12 +795,12 @@ data class UserSettings(
      * 单手模式 — whether a second-level screen opens with its title dropped into a band of blank
      * within the thumb's reach, which the reader then drags to whatever height suits them.
      *
-     * On by default, which is what every build since that bar landed has done. Off turns all of them
+     * The default is per platform, see [oneHandModeDefault]. Off turns all of them
      * back into ordinary pinned toolbars: nothing is hidden and nothing moves, the top of the screen
      * simply goes back to being content. It is one answer for the whole app rather than one per
      * screen, because it is a fact about the hand and not about the page — see `LocalOneHandMode`.
      */
-    val oneHandMode: Boolean = true,
+    val oneHandMode: Boolean = oneHandModeDefault,
     /**
      * 墨水屏模式 — whether this app is being read on electronic paper.
      *
